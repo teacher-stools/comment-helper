@@ -158,6 +158,14 @@ button.sm { padding: 4px 10px; font-size: .86rem; }
 .chip.on { background: var(--jac); border-color: var(--jac); color: #fff; }
 .chip.growth { border-style: dashed; border-color: #ecc7a6; color: #9a5317; }
 .chip.growth.on { background: var(--warm); border-color: var(--warm); border-style: solid; color: #fff; }
+.trait-hint {
+  background: var(--jac-ll); border-left: 4px solid var(--jac); border-radius: 8px;
+  padding: 8px 12px; margin: -2px 0 12px; font-size: .88rem; color: var(--ink); min-height: 2.6em;
+}
+.trait-hint.growth { background: var(--warm-l); border-left-color: var(--warm); }
+.trait-hint b { color: var(--jac-d); }
+.trait-hint.growth b { color: #9a5317; }
+.trait-hint .ex { display: block; color: var(--mute); margin-top: 2px; }
 .chip.demo { cursor: default; padding: 0 10px; font-size: .78rem; }
 .note-label { margin-bottom: 10px; }
 .gen-row { margin-bottom: 10px; }

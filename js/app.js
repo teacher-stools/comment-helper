@@ -252,7 +252,7 @@
     const stu = curStu();
     $('hrTraits').innerHTML = HOMEROOM_CATS.map((c) => `
       <div class="cat"><div class="cat-name">${c.icon} ${c.name}</div>
-        <div class="chips">${c.traits.map((t) => `<button class="chip ${t.growth ? 'growth' : ''} ${stu && stu.traits.includes(t.id) ? 'on' : ''}" data-t="${t.id}">${t.label}</button>`).join('')}</div>
+        <div class="chips">${c.traits.map((t) => `<button class="chip ${t.growth ? 'growth' : ''} ${stu && stu.traits.includes(t.id) ? 'on' : ''}" data-t="${t.id}" title="${esc(t.desc || '')}">${t.label}</button>`).join('')}</div>
       </div>`).join('');
   }
 
@@ -336,11 +336,37 @@
     if (li) hrSelect(li.dataset.id);
   });
 
+  // 說明列：這個項目指的是什麼＋用目前語氣寫出來的樣子
+  function showTraitHint(id) {
+    const t = TRAIT_MAP[id];
+    if (!t) return;
+    const stu = curStu();
+    const nm = stu ? callName(stu.name, hr.nameMode) : '小明';
+    const tone = TONES.some((x) => x.id === hr.tone) ? hr.tone : 'warm';
+    let ex;
+    if (tone === 'brief') ex = t.growth ? `期能加強${TRAIT_TONES[id].c}。` : `${nm}${TRAIT_TONES[id].c}。`;
+    else {
+      const arr = tone === 'warm' ? t.t : TRAIT_TONES[id][tone === 'formal' ? 'f' : 'p'];
+      ex = makeSubjectFiller(hr.voice, nm, false)(arr[0]);
+    }
+    const box = $('hrHint');
+    box.classList.toggle('growth', !!t.growth);
+    box.innerHTML = `<b>${t.growth ? '期許' : '優點'}｜${esc(t.label)}</b>${t.desc ? '：' + esc(t.desc) : ''}`
+      + `<span class="ex">💬 例句：${esc(ex)}</span>`;
+  }
+  $('hrTraits').addEventListener('mouseover', (e) => {
+    const b = e.target.closest('.chip[data-t]'); if (b) showTraitHint(b.dataset.t);
+  });
+  $('hrTraits').addEventListener('focusin', (e) => {
+    const b = e.target.closest('.chip[data-t]'); if (b) showTraitHint(b.dataset.t);
+  });
+
   $('hrTraits').addEventListener('click', (e) => {
     const b = e.target.closest('.chip[data-t]');
     const stu = curStu();
     if (!b || !stu) return;
     const id = b.dataset.t;
+    showTraitHint(id);
     stu.traits = stu.traits.includes(id) ? stu.traits.filter((x) => x !== id) : [...stu.traits, id];
     b.classList.toggle('on');
     if (stu.edited) toast('評語已手動修改過，按「產生評語」才會更新');
