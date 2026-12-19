@@ -16,6 +16,10 @@
     return h >>> 0;
   }
   const choose = (arr, seed, key) => arr[hash(seed + '|' + key) % arr.length];
+  // 依種子決定要不要做某件事（例如這篇要不要開頭語），讓每篇的結構不一樣
+  const chance = (seed, key, pct) => hash(seed + '|?' + key) % 100 < pct;
+  // 依種子打亂順序
+  const seededOrder = (arr, seed, keyOf) => [...arr].sort((x, y) => hash(seed + '|o' + keyOf(x)) - hash(seed + '|o' + keyOf(y)));
 
   function toast(msg) {
     const t = $('toast');
@@ -77,10 +81,10 @@
     return function (sentence) {
       let out = sentence.replace(/\{N\}/g, nm);
       // 句首（可帶「此外，」這類轉折詞）
-      out = out.replace(/^((?:[^，。{}]{1,12}[，：])?)\{S\}(的?)/, (m, pre, de) => {
+      out = out.replace(/^((?:[^，。{}]{1,12}[，：])?)\{S(!?)\}(的?)/, (m, pre, must, de) => {
         let who = cycle[i++ % cycle.length];
-        // 「{S}的…」不能省略主詞，改用輪替中的下一個稱呼
-        while (de && !who) who = cycle[i++ % cycle.length];
+        // 「{S}的…」或標記 {S!} 的句子不能省略主詞，改用輪替中的下一個稱呼
+        while ((de || must) && !who) who = cycle[i++ % cycle.length];
         // 省略主詞時，轉折詞後直接接述語即可；完全沒有前文時一定要說主詞
         if (!who && !named && voice !== 'you') who = nm;
         if (who === nm) named = true;
@@ -88,7 +92,7 @@
       });
       const pron = voice === 'you' ? '你' : (named ? '孩子' : nm);
       if (voice !== 'you' && out.includes('{S}')) named = true;
-      return out.replace(/\{S\}/g, pron);
+      return out.replace(/\{S!?\}/g, pron);
     };
   }
 
@@ -158,11 +162,21 @@
     const grow = sel.filter((t) => t.growth).slice(0, caps[1]);
 
     const pieces = [];
-    const useOpen = hr.len !== 'short';
+    // 開頭語不一定每篇都有；寫給家長的溫暖版直接從孩子的表現寫起
+    const useOpen = hr.len !== 'short' && opens.length && chance(seed, 'open', 55);
     if (useOpen) pieces.push({ kind: 'open', raw: choose(opens, seed, 'open') });
 
+    // 優點的順序每篇不同（真人寫的評語不會總是品德→學習→人際）
+    const posOrdered = tone === 'warm' ? seededOrder(pos, seed, (t) => t.id) : pos;
     let prevCat = null;
-    pos.forEach((t, i) => {
+    let notePlaced = false;
+    const placeNote = () => {
+      if (!note || notePlaced) return;
+      const startsWithWho = [stu.name, nm, '你', '孩子', '他', '她'].some((w) => note.startsWith(w));
+      pieces.push({ kind: 'note', raw: endPunct(startsWithWho ? note : '{S!}' + note) });
+      notePlaced = true;
+    };
+    posOrdered.forEach((t, i) => {
       let raw = choose(textsOf(t), seed, t.id);
       if (hr.len === 'long' && i > 0 && t.cat !== prevCat) {
         const lk = choose(TONE_LINKERS[tone], seed, 'lk' + t.id);
@@ -170,12 +184,10 @@
       }
       prevCat = t.cat;
       pieces.push({ kind: 'pos', raw });
+      // 老師寫的具體事例放在前面，最像真人寫的
+      if (i === 0) placeNote();
     });
-
-    if (note) {
-      const startsWithWho = [stu.name, nm, '你', '孩子', '他', '她'].some((w) => note.startsWith(w));
-      pieces.push({ kind: 'note', raw: endPunct(startsWithWho ? note : '{S}' + note) });
-    }
+    placeNote();
 
     grow.forEach((t, i) => {
       let raw = choose(textsOf(t), seed, t.id);
@@ -186,11 +198,14 @@
       pieces.push({ kind: 'growth', raw });
     });
 
-    pieces.push({ kind: 'close', raw: choose(closes, seed, 'close') });
+    // 結尾語也不一定每篇都有
+    if (tone === 'formal' || chance(seed, 'close', 70)) pieces.push({ kind: 'close', raw: choose(closes, seed, 'close') });
 
     const fillAll = (arr) => {
       const fill = makeSubjectFiller(voice, nm, arr[0]?.kind === 'open');
       arr.forEach((p) => { p.text = fill(p.raw); });
+      // 對孩子說又沒有開頭語時，在第一句前稱呼名字（像寫在聯絡簿上）
+      if (voice === 'you' && arr[0] && arr[0].kind !== 'open' && !arr[0].text.startsWith(nm)) arr[0].text = nm + '，' + arr[0].text;
       return arr;
     };
     const kept = fillAll(trimToLimit(fillAll(pieces), Number(hr.limit) || 0));
@@ -271,10 +286,24 @@
 
   function hrRender() { hrRenderList(); hrRenderEditor(); }
 
+  // 同一班裡，不讓兩位學生的評語一字不差（換種子重寫，最多試 12 次）
+  const ALL_CLOSINGS = new Set([HOMEROOM_CLOSE, SUBJECT_CLOSE, SUBJECT_CLOSE_TONES, TONE_CLOSE]
+    .flatMap((o) => JSON.stringify(o).match(/[^"\[\]{},:]+[。！]/g) || []));
+  // 比對用：把評語拆成句子，去掉名字、稱呼與結尾語，不管順序
+  const bodyKey = (text, name) => (text || '').split(name).join('').replace(/^[^，。]{1,4}，/, '')
+    .split(/(?<=[。！？])/).map((x) => x.trim().replace(/^(你|孩子|另外，|還有，|要提醒的是，)/, ''))
+    .filter((x) => x && !ALL_CLOSINGS.has(x)).sort().join('|');
+  function makeUnique(stu, others, gen) {
+    const taken = new Set(others.filter((o) => o !== stu && o.text).map((o) => bodyKey(o.text, o.name)));
+    let text = gen(stu);
+    for (let i = 0; i < 15 && text && taken.has(bodyKey(text, stu.name)); i++) { stu.seed = newSeed(); text = gen(stu); }
+    return text;
+  }
+
   function hrRegen(stu, force) {
     if (!stu) return;
     if (stu.edited && !force) return;
-    stu.text = hrGenerate(stu);
+    stu.text = makeUnique(stu, hr.students, hrGenerate);
     stu.edited = false;
   }
 
@@ -301,7 +330,7 @@
     el.value = hr[key];
     el.addEventListener('change', () => {
       hr[key] = el.value;
-      if (key !== 'cls') hr.students.forEach((s) => { if (s.text && !s.edited) s.text = hrGenerate(s); });
+      if (key !== 'cls') hr.students.forEach((s) => { if (s.text && !s.edited) hrRegen(s); });
       saveHR(); hrRender();
     });
   });
@@ -471,7 +500,7 @@
 
   // 不用稱呼（中立）時的結尾：不提「你」「孩子」
   const SUBJECT_CLOSE_NEUTRAL = {
-    warm: { 3: ['宜繼續保持。', '表現優良，請繼續保持。'], 2: ['宜持續努力，更上一層樓。', '表現穩定，宜繼續加油。'], 1: ['宜多加練習，必能有所進步。', '持續努力，必能看見進步。'] },
+    warm: { 3: ['請繼續保持。', '表現很好，請繼續保持。'], 2: ['再多努力一點會更好。', '繼續加油。'], 1: ['多練習一定會進步。', '宜多加練習。'] },
     formal: SUBJECT_CLOSE_TONES.formal.third,
     play: { 3: ['表現超亮眼，繼續保持！'], 2: ['再加把勁，會更厲害喔！'], 1: ['多練習一點點，一定會看見進步！'] },
     brief: SUBJECT_CLOSE_TONES.brief.third,
@@ -508,13 +537,14 @@
       ? (x) => x.replace(/^\{S\}[在於]/, '').replace(/\{S\}|\{N\}/g, '')
       : makeSubjectFiller(voice, nm, false);
     const pieces = [];
-    dims.forEach((d) => {
+    const ordered = tone === 'formal' ? dims : [dims[0], ...seededOrder(dims.slice(1), seed, (d) => d.id)];
+    ordered.forEach((d) => {
       const lv = stu.r[d.id];
       const raw = choose(textOf(d, lv), seed, d.id + lv).replace(/\{subj\}/g, set.subjName);
       pieces.push({ kind: d.id === 'att' ? 'pos' : (lv === 1 ? 'growth' : 'link'), raw });
     });
-    if (note) pieces.push({ kind: 'pos', raw: note });
-    pieces.push({ kind: 'close', raw: close });
+    if (note) pieces.splice(Math.min(2, pieces.length), 0, { kind: 'pos', raw: note });
+    if (tone === 'formal' || chance(seed, 'sclose', 70)) pieces.push({ kind: 'close', raw: close });
 
     pieces.forEach((p) => { p.text = fill(p.raw); });
     if (!neutral && voice === 'you') pieces[0].text = nm + '，' + pieces[0].text;
@@ -523,7 +553,7 @@
 
   function sjRegen(stu, set, force) {
     if (stu.edited && !force) return;
-    stu.text = sjGenerate(stu, set);
+    stu.text = makeUnique(stu, set.students, (s) => sjGenerate(s, set));
     stu.edited = false;
   }
 
@@ -552,7 +582,7 @@
       <td>${s.seat ? `<span class="seat">${esc(s.seat)}</span>` : ''}</td>
       <td class="nm"><input value="${esc(s.name)}" data-f="name"></td>
       ${DIM_IDS.map((k) => `<td><button class="lv lv${s.r[k]}" data-dim="${k}">${LEVEL_NAMES[s.r[k]]}</button></td>`).join('')}
-      <td class="note"><input value="${esc(s.note)}" data-f="note" placeholder="例：朗讀比賽第一名"></td>
+      <td class="note"><input value="${esc(s.note)}" data-f="note" placeholder="具體小事，例：朗讀比賽第一名"></td>
       <td class="cmt"><textarea rows="4" data-f="text" placeholder="按「全班產生」或調整星等即自動產生">${esc(s.text)}</textarea>
         <span class="chars ${limit && countChars(s.text) > limit ? 'over' : ''}">${countChars(s.text)}${limit ? ' / ' + limit : ''} 字</span></td>
       <td class="act"><button class="ghost sm" data-a="reroll" title="換個說法">🎲</button><button class="ghost sm" data-a="copy" title="複製">📋</button><button class="ghost sm" data-a="del" title="移除">✕</button></td>
@@ -588,7 +618,7 @@
     el.addEventListener('change', () => {
       sj[key] = el.value;
       const set = curSet();
-      if (set) set.students.forEach((s) => { if (s.text && !s.edited) s.text = sjGenerate(s, set); });
+      if (set) set.students.forEach((s) => { if (s.text && !s.edited) sjRegen(s, set); });
       saveSJ(); sjSyncUI(); sjRenderTable();
     });
   });
