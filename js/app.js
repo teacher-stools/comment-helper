@@ -449,22 +449,34 @@
   const saveSJ = () => localStorage.setItem(SJ_KEY, JSON.stringify(sj));
   const curSet = () => sj.sets.find((s) => s.id === sj.cur) || null;
   const subjOf = (set) => SUBJECTS.find((x) => x.id === set.subjId) || SUBJECTS[SUBJECTS.length - 1];
-  const DIM_IDS = SUBJECT_DIMS.map((d) => d.id);
-  const dimLabel = (d, set) => d.id === 'skill' ? subjOf(set).skill : d.id === 'work' ? subjOf(set).work : d.label;
+  const DIM_IDS = ['att', 'par', 'a', 'b'];
+  // 四個面向：學習態度、課堂參與（共通）＋該科專屬兩項
+  const dimsOf = (set) => {
+    const subj = subjOf(set);
+    return [
+      { id: 'att', label: SUBJECT_COMMON[0].label, t: SUBJECT_COMMON[0].t },
+      { id: 'par', label: SUBJECT_COMMON[1].label, t: SUBJECT_COMMON[1].t },
+      { id: 'a', label: subj.dims[0].label, t: subj.dims[0].s },
+      { id: 'b', label: subj.dims[1].label, t: subj.dims[1].s },
+    ];
+  };
+  const newRatings = () => ({ att: 2, par: 2, a: 2, b: 2 });
+  // 舊版資料（作業作品／該科能力）轉成新版的 a、b 面向
+  sj.sets.forEach((set) => set.students.forEach((s) => {
+    if (s.r && s.r.a === undefined) {
+      s.r = { att: s.r.att ?? 2, par: s.r.par ?? 2, a: s.r.skill ?? 2, b: s.r.work ?? 2 };
+    }
+  }));
   let pickedSubj = null;
 
   function sjGenerate(stu, set) {
-    const subj = subjOf(set);
     const nm = callName(stu.name, sj.nameMode);
     const seed = stu.seed;
     const fill = makeSubjectFiller(sj.voice, nm, false);
     const pieces = [];
-    SUBJECT_DIMS.forEach((d) => {
+    dimsOf(set).forEach((d) => {
       const lv = stu.r[d.id];
-      const arr = d.id === 'skill' ? subj.s[lv] : d.t[lv];
-      let raw = choose(arr, seed, d.id + lv)
-        .replace(/\{subj\}/g, set.subjName)
-        .replace(/\{work\}/g, subj.work);
+      const raw = choose(d.t[lv], seed, d.id + lv).replace(/\{subj\}/g, set.subjName);
       pieces.push({ kind: d.id === 'att' ? 'pos' : (lv === 1 ? 'growth' : 'link'), raw });
     });
     if (stu.note?.trim()) pieces.push({ kind: 'pos', raw: endPunct(stu.note) });
@@ -501,8 +513,8 @@
     $('sjSubjIcon').textContent = subj.icon;
     $('sjTitle').textContent = `${set.subjName}｜${set.cls}`;
     const limit = Number(sj.limit) || 0;
-    const head = `<thead><tr><th>座號</th><th>姓名</th>${SUBJECT_DIMS.map((d) =>
-      `<th class="dim" data-col="${d.id}" title="點一下整欄切換">${esc(dimLabel(d, set))}<small>整欄切換</small></th>`).join('')}
+    const head = `<thead><tr><th>座號</th><th>姓名</th>${dimsOf(set).map((d) =>
+      `<th class="dim ${d.id === 'a' || d.id === 'b' ? 'own' : ''}" data-col="${d.id}" title="點一下整欄切換">${esc(d.label)}<small>整欄切換</small></th>`).join('')}
       <th>補充（選填）</th><th>評語</th><th></th></tr></thead>`;
     const body = set.students.map((s) => `<tr data-id="${s.id}">
       <td>${s.seat ? `<span class="seat">${esc(s.seat)}</span>` : ''}</td>
@@ -548,8 +560,12 @@
   $('sjSubjects').addEventListener('click', (e) => {
     const b = e.target.closest('.subj'); if (!b) return;
     pickedSubj = b.dataset.s;
+    const subj = SUBJECTS.find((s) => s.id === pickedSubj);
     document.querySelectorAll('.subj').forEach((x) => x.classList.toggle('on', x === b));
-    $('sjCustomWrap').hidden = pickedSubj !== 'etc';
+    $('sjCustomWrap').hidden = !(subj.custom || subj.nameable);
+    $('sjCustomLabel').textContent = subj.custom ? '科目名稱（必填）' : `名稱（選填，空白就用「${subj.name}」）`;
+    $('sjCustom').placeholder = subj.namePh || '';
+    $('sjDimPreview').innerHTML = `${subj.icon} <b>${subj.name}</b> 的評量面向：學習態度、課堂參與、<b>${subj.dims[0].label}</b>、<b>${subj.dims[1].label}</b>`;
   });
   $('sjNewBtn').addEventListener('click', () => {
     $('sjNewPanel').hidden = false; $('sjEmpty').hidden = true;
@@ -562,17 +578,22 @@
   $('sjCreate').addEventListener('click', () => {
     if (!pickedSubj) { toast('請先選擇科目'); return; }
     const subj = SUBJECTS.find((s) => s.id === pickedSubj);
-    const subjName = subj.custom ? $('sjCustom').value.trim() : subj.name;
+    const typed = $('sjCustom').value.trim();
+    const subjName = subj.custom ? typed : (subj.nameable && typed) || subj.name;
     if (!subjName) { toast('請填寫科目名稱'); return; }
     const cls = $('sjClassName').value.trim();
     if (!cls) { toast('請填寫班級名稱'); return; }
     const rows = parseNames($('sjNames').value);
     const set = {
       id: uid(), subjId: subj.id, subjName, cls,
-      students: rows.map((r) => ({ id: uid(), seat: r.seat, name: r.name, r: { att: 2, par: 2, work: 2, skill: 2 }, note: '', text: '', seed: newSeed(), edited: false })),
+      students: rows.map((r) => ({ id: uid(), seat: r.seat, name: r.name, r: newRatings(), note: '', text: '', seed: newSeed(), edited: false })),
     };
     sj.sets.push(set); sj.cur = set.id; saveSJ();
     $('sjNewPanel').hidden = true;
+    pickedSubj = null;
+    document.querySelectorAll('.subj').forEach((x) => x.classList.remove('on'));
+    $('sjCustomWrap').hidden = true;
+    $('sjDimPreview').textContent = '👆 先點選一個科目，這裡會顯示該科的評量面向。';
     $('sjClassName').value = ''; $('sjNames').value = ''; $('sjCustom').value = '';
     sjRender();
     toast(`已建立 ${subjName}｜${cls}${rows.length ? `，共 ${rows.length} 位` : ''}`);
@@ -638,7 +659,7 @@
     const set = curSet(); if (!set) return;
     const name = prompt('學生姓名（可加座號，例如「12 王小明」；一次多位可用逗號分隔）');
     if (!name) return;
-    parseNames(name.replace(/[,，、]/g, '\n')).forEach((r) => set.students.push({ id: uid(), seat: r.seat, name: r.name, r: { att: 2, par: 2, work: 2, skill: 2 }, note: '', text: '', seed: newSeed(), edited: false }));
+    parseNames(name.replace(/[,，、]/g, '\n')).forEach((r) => set.students.push({ id: uid(), seat: r.seat, name: r.name, r: newRatings(), note: '', text: '', seed: newSeed(), edited: false }));
     saveSJ(); sjRender();
   });
   $('sjGenAll').addEventListener('click', () => {
@@ -654,7 +675,7 @@
   });
   $('sjExport').addEventListener('click', () => {
     const set = curSet(); if (!set) return;
-    const labels = SUBJECT_DIMS.map((d) => dimLabel(d, set));
+    const labels = dimsOf(set).map((d) => d.label);
     downloadCSV(`${set.subjName}評語_${set.cls}.csv`, [['科目', '班級', '座號', '姓名', ...labels, '補充', '評語', '字數'],
       ...set.students.map((s) => [set.subjName, set.cls, s.seat, s.name, ...DIM_IDS.map((k) => LEVEL_NAMES[s.r[k]]), s.note, s.text, countChars(s.text)])]);
   });
@@ -705,6 +726,7 @@
   if (!hr.sel && hr.students.length) hr.sel = hr.students[0].id;
   showToneDesc();
   if (!sj.cur && sj.sets.length) sj.cur = sj.sets[0].id;
+  if (!sj.sets.length) { $('sjNewPanel').hidden = false; }
   hrRender();
   sjRender();
 })();

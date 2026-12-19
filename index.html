@@ -7,7 +7,7 @@
 <meta name="description" content="評語小助手：導師專區勾選特質產生期末評語，科任專區以星等快速產生各科學習評語。">
 <meta name="theme-color" content="#6f4fb8">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💜</text></svg>">
-<link rel="stylesheet" href="css/style.css?v=4">
+<link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
 
@@ -153,11 +153,14 @@
     </div>
 
     <div id="sjNewPanel" class="card new-panel" hidden>
-      <h2>新增一個任教班級</h2>
-      <p class="hint">先選科目，再填班級名稱與名單。每個班會分開保存，可隨時切換。</p>
+      <h2>① 選擇任教科目</h2>
+      <p class="hint">每個科目有自己的評量面向，例如國語是「閱讀理解、寫作表達」，體育是「運動技能、運動精神」。</p>
       <div id="sjSubjects" class="subject-grid"></div>
+      <p id="sjDimPreview" class="dim-preview">👆 先點選一個科目，這裡會顯示該科的評量面向。</p>
+      <h2>② 填寫班級與名單</h2>
+      <p class="hint">每個「科目＋班級」會分開保存，可隨時切換；同一科教好幾班，就建好幾個。</p>
       <div class="new-fields">
-        <label id="sjCustomWrap" hidden>科目名稱<input id="sjCustom" placeholder="例：書法、閩南語、STEAM"></label>
+        <label id="sjCustomWrap" hidden><span id="sjCustomLabel">名稱</span><input id="sjCustom"></label>
         <label>班級<input id="sjClassName" placeholder="例：四年一班"></label>
         <label class="grow">學生名單（一行一位，可含座號）
           <textarea id="sjNames" rows="5" placeholder="1 王小明&#10;2 林小美"></textarea>
@@ -171,7 +174,7 @@
 
     <div id="sjEmpty" class="card empty-state">
       <div class="big">🎒</div>
-      <p>科任老師通常一次要寫好幾個班。<br>按「＋ 新增班級」，選好科目、貼上名單就能開始。</p>
+      <p>科任老師通常一次要寫好幾個班。<br>按「＋ 新增班級」，選好科目、貼上名單就能開始。<br>每個科目都有自己的評量面向。</p>
     </div>
 
     <div id="sjMain" class="card" hidden>
@@ -212,8 +215,9 @@
 
 <div id="toast" class="toast" role="status"></div>
 
-<script src="js/data.js?v=4"></script>
+<script src="js/data.js?v=5"></script>
 <script src="js/styles.js?v=3"></script>
-<script src="js/app.js?v=4"></script>
+<script src="js/subjects.js?v=1"></script>
+<script src="js/app.js?v=5"></script>
 </body>
 </html>
