@@ -142,11 +142,15 @@
         <button class="danger-ghost sm" id="sjDel">刪除此班</button>
       </div>
       <div class="settings inline">
+        <label>語氣風格
+          <select id="sjTone"></select>
+          <small id="sjToneDesc" class="tone-desc"></small>
+        </label>
         <label>對象
           <select id="sjVoice"><option value="third">寫給家長（第三人稱）</option><option value="you">對孩子說（你）</option></select>
         </label>
         <label>稱呼
-          <select id="sjName"><option value="given">只叫名字</option><option value="full">全名</option></select>
+          <select id="sjName"><option value="given">只叫名字</option><option value="full">全名</option><option value="none">不用稱呼（中立）</option></select>
         </label>
         <label>字數上限<input id="sjLimit" type="number" min="0" step="10" placeholder="不限"></label>
       </div>
@@ -217,7 +221,7 @@
 
 <script src="js/data.js?v=5"></script>
 <script src="js/styles.js?v=3"></script>
-<script src="js/subjects.js?v=1"></script>
-<script src="js/app.js?v=5"></script>
+<script src="js/subjects.js?v=2"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>

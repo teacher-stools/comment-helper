@@ -445,7 +445,7 @@
    *                       科任專區
    * ====================================================== */
   const SJ_KEY = 'ch_subject_v1';
-  const sj = load(SJ_KEY, { voice: 'third', nameMode: 'given', limit: '', sets: [], cur: null });
+  const sj = load(SJ_KEY, { tone: 'warm', voice: 'third', nameMode: 'given', limit: '', sets: [], cur: null });
   const saveSJ = () => localStorage.setItem(SJ_KEY, JSON.stringify(sj));
   const curSet = () => sj.sets.find((s) => s.id === sj.cur) || null;
   const subjOf = (set) => SUBJECTS.find((x) => x.id === set.subjId) || SUBJECTS[SUBJECTS.length - 1];
@@ -454,10 +454,10 @@
   const dimsOf = (set) => {
     const subj = subjOf(set);
     return [
-      { id: 'att', label: SUBJECT_COMMON[0].label, t: SUBJECT_COMMON[0].t },
-      { id: 'par', label: SUBJECT_COMMON[1].label, t: SUBJECT_COMMON[1].t },
-      { id: 'a', label: subj.dims[0].label, t: subj.dims[0].s },
-      { id: 'b', label: subj.dims[1].label, t: subj.dims[1].s },
+      { id: 'att', label: SUBJECT_COMMON[0].label, t: SUBJECT_COMMON[0].t, tones: SUBJECT_COMMON_TONES.att },
+      { id: 'par', label: SUBJECT_COMMON[1].label, t: SUBJECT_COMMON[1].t, tones: SUBJECT_COMMON_TONES.par },
+      { id: 'a', label: subj.dims[0].label, t: subj.dims[0].s, tones: SUBJECT_TONES[subj.id][0] },
+      { id: 'b', label: subj.dims[1].label, t: subj.dims[1].s, tones: SUBJECT_TONES[subj.id][1] },
     ];
   };
   const newRatings = () => ({ att: 2, par: 2, a: 2, b: 2 });
@@ -469,23 +469,55 @@
   }));
   let pickedSubj = null;
 
+  // 不用稱呼（中立）時的結尾：不提「你」「孩子」
+  const SUBJECT_CLOSE_NEUTRAL = {
+    warm: { 3: ['宜繼續保持。', '表現優良，請繼續保持。'], 2: ['宜持續努力，更上一層樓。', '表現穩定，宜繼續加油。'], 1: ['宜多加練習，必能有所進步。', '持續努力，必能看見進步。'] },
+    formal: SUBJECT_CLOSE_TONES.formal.third,
+    play: { 3: ['表現超亮眼，繼續保持！'], 2: ['再加把勁，會更厲害喔！'], 1: ['多練習一點點，一定會看見進步！'] },
+    brief: SUBJECT_CLOSE_TONES.brief.third,
+  };
+
   function sjGenerate(stu, set) {
-    const nm = callName(stu.name, sj.nameMode);
+    const tone = TONES.some((x) => x.id === sj.tone) ? sj.tone : 'warm';
+    const neutral = sj.nameMode === 'none';
+    const voice = neutral ? 'third' : sj.voice;
+    const nm = neutral ? '' : callName(stu.name, sj.nameMode);
     const seed = stu.seed;
-    const fill = makeSubjectFiller(sj.voice, nm, false);
-    const pieces = [];
-    dimsOf(set).forEach((d) => {
-      const lv = stu.r[d.id];
-      const raw = choose(d.t[lv], seed, d.id + lv).replace(/\{subj\}/g, set.subjName);
-      pieces.push({ kind: d.id === 'att' ? 'pos' : (lv === 1 ? 'growth' : 'link'), raw });
-    });
-    if (stu.note?.trim()) pieces.push({ kind: 'pos', raw: endPunct(stu.note) });
+    const dims = dimsOf(set);
     const avg = DIM_IDS.reduce((a, k) => a + stu.r[k], 0) / DIM_IDS.length;
     const band = avg >= 2.5 ? 3 : avg >= 1.75 ? 2 : 1;
-    pieces.push({ kind: 'close', raw: choose(SUBJECT_CLOSE[sj.voice][band], seed, 'close' + band) });
+    const closes = neutral ? SUBJECT_CLOSE_NEUTRAL[tone]
+      : tone === 'warm' ? SUBJECT_CLOSE[voice] : SUBJECT_CLOSE_TONES[tone][voice];
+    const close = choose(closes[band], seed, 'close' + tone + band);
+    const note = stu.note?.trim() ? endPunct(stu.note) : '';
+
+    // 精簡條列：依等級歸納
+    if (tone === 'brief') {
+      const groups = [3, 2, 1].map((lv) => [lv, dims.filter((d) => stu.r[d.id] === lv).map((d) => d.label)])
+        .filter(([, labels]) => labels.length)
+        .map(([lv, labels]) => labels.join('、') + { 3: '表現優異', 2: '表現穩定', 1: '仍需加強' }[lv]);
+      const head = neutral ? '' : voice === 'you' ? `${nm}，你在${set.subjName}課中，` : `${nm}在${set.subjName}課中，`;
+      let out = head + groups.join('；') + '。' + note;
+      const limit = Number(sj.limit) || 0;
+      if (!limit || countChars(out + close) <= limit) out += close;
+      return out;
+    }
+
+    const textOf = (d, lv) => tone === 'warm' ? d.t[lv] : [d.tones[tone === 'formal' ? 'f' : 'p'][3 - lv]];
+    const fill = neutral
+      ? (x) => x.replace(/^\{S\}[在於]/, '').replace(/\{S\}|\{N\}/g, '')
+      : makeSubjectFiller(voice, nm, false);
+    const pieces = [];
+    dims.forEach((d) => {
+      const lv = stu.r[d.id];
+      const raw = choose(textOf(d, lv), seed, d.id + lv).replace(/\{subj\}/g, set.subjName);
+      pieces.push({ kind: d.id === 'att' ? 'pos' : (lv === 1 ? 'growth' : 'link'), raw });
+    });
+    if (note) pieces.push({ kind: 'pos', raw: note });
+    pieces.push({ kind: 'close', raw: close });
 
     pieces.forEach((p) => { p.text = fill(p.raw); });
-    if (sj.voice === 'you') pieces[0].text = nm + '，' + pieces[0].text;
+    if (!neutral && voice === 'you') pieces[0].text = nm + '，' + pieces[0].text;
     return trimToLimit(pieces, Number(sj.limit) || 0).map((p) => p.text).join('');
   }
 
@@ -542,14 +574,22 @@
   }
 
   // 設定
-  [['sjVoice', 'voice'], ['sjName', 'nameMode'], ['sjLimit', 'limit']].forEach(([id, key]) => {
+  // 科任語氣風格選單
+  $('sjTone').innerHTML = TONES.map((x) => `<option value="${x.id}">${x.icon} ${x.name}</option>`).join('');
+  const sjSyncUI = () => {
+    $('sjToneDesc').textContent = (TONES.find((x) => x.id === sj.tone) || TONES[0]).desc;
+    $('sjVoice').disabled = sj.nameMode === 'none';
+    $('sjVoice').title = sj.nameMode === 'none' ? '選「不用稱呼」時，評語不寫你或孩子，這裡不適用' : '';
+  };
+
+  [['sjTone', 'tone'], ['sjVoice', 'voice'], ['sjName', 'nameMode'], ['sjLimit', 'limit']].forEach(([id, key]) => {
     const el = $(id);
     el.value = sj[key];
     el.addEventListener('change', () => {
       sj[key] = el.value;
       const set = curSet();
       if (set) set.students.forEach((s) => { if (s.text && !s.edited) s.text = sjGenerate(s, set); });
-      saveSJ(); sjRenderTable();
+      saveSJ(); sjSyncUI(); sjRenderTable();
     });
   });
 
@@ -727,6 +767,7 @@
   showToneDesc();
   if (!sj.cur && sj.sets.length) sj.cur = sj.sets[0].id;
   if (!sj.sets.length) { $('sjNewPanel').hidden = false; }
+  sjSyncUI();
   hrRender();
   sjRender();
 })();
