@@ -7,7 +7,7 @@
 <meta name="description" content="評語小助手：導師專區勾選特質產生期末評語，科任專區以星等快速產生各科學習評語。">
 <meta name="theme-color" content="#6f4fb8">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💜</text></svg>">
-<link rel="stylesheet" href="css/style.css?v=2">
+<link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body>
 
@@ -30,6 +30,23 @@
     </button>
   </nav>
 </header>
+
+<div class="notice-wrap">
+  <aside class="notice" id="notice">
+    <div class="notice-text">
+      <p class="notice-main">🔒 <b>資料只存在這台電腦的瀏覽器裡</b>，不會上傳到任何地方，其他老師在自己的電腦上看不到。</p>
+      <ul id="noticeMore">
+        <li>⚠️ <b>使用共用電腦</b>（辦公室、教室電腦）時：用完請先「匯出 Excel」備份，再按「🧹 清除所有資料」，以免下一位使用者看到學生資料。</li>
+        <li>💾 換電腦、換瀏覽器或清除瀏覽紀錄後，資料就不見了，<b>寫完記得匯出</b>。</li>
+        <li>✏️ 產生的評語僅供參考，<b>請依孩子的實際狀況潤飾</b>後再使用。</li>
+      </ul>
+    </div>
+    <div class="notice-act">
+      <button class="danger-ghost sm" id="clearAll">🧹 清除所有資料</button>
+      <button class="link-btn" id="noticeToggle">收合提醒</button>
+    </div>
+  </aside>
+</div>
 
 <main>
   <!-- ================= 導師專區 ================= -->
@@ -178,7 +195,7 @@
 </main>
 
 <footer class="foot">
-  資料只存在這台電腦的瀏覽器裡，不會上傳。換電腦前請先匯出。・句庫為自編，產生後請老師再依孩子狀況潤飾 💜
+  🔒 資料只存在這台電腦的瀏覽器裡，不會上傳。共用電腦用完請匯出後按「清除所有資料」。・句庫為自編，產生後請老師再依孩子狀況潤飾 💜
 </footer>
 
 <!-- 總覽 -->
@@ -194,8 +211,8 @@
 
 <div id="toast" class="toast" role="status"></div>
 
-<script src="js/data.js?v=2"></script>
-<script src="js/styles.js?v=2"></script>
-<script src="js/app.js?v=2"></script>
+<script src="js/data.js?v=3"></script>
+<script src="js/styles.js?v=3"></script>
+<script src="js/app.js?v=3"></script>
 </body>
 </html>

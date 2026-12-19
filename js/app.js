@@ -153,7 +153,7 @@
     const textsOf = (t) => tone === 'warm' ? t.t : TRAIT_TONES[t.id][tone === 'formal' ? 'f' : 'p'];
     const opens = tone === 'warm' ? HOMEROOM_OPEN[voice] : TONE_OPEN[tone][voice];
     const closes = tone === 'warm' ? HOMEROOM_CLOSE[voice][hr.grade] : TONE_CLOSE[tone][voice][hr.grade];
-    const caps = { short: [2, 1], mid: [5, 2], long: [99, 99] }[hr.len];
+    const caps = { short: [2, 1], mid: [5, 3], long: [99, 99] }[hr.len];
     const pos = sel.filter((t) => !t.growth).slice(0, caps[0]);
     const grow = sel.filter((t) => t.growth).slice(0, caps[1]);
 
@@ -199,7 +199,7 @@
 
   // 精簡條列：「宥廷待人有禮、熱心助人，上課專注、思考靈活。期能加強細心。」
   function hrGenerateBrief(stu, sel, note, nm) {
-    const caps = { short: [4, 1], mid: [7, 2], long: [99, 99] }[hr.len];
+    const caps = { short: [4, 1], mid: [7, 3], long: [99, 99] }[hr.len];
     const pos = sel.filter((t) => !t.growth).slice(0, caps[0]);
     const grow = sel.filter((t) => t.growth).slice(0, caps[1]);
     const limit = Number(hr.limit) || 0;
@@ -642,6 +642,38 @@
   $('modalClose').addEventListener('click', () => { $('modal').hidden = true; });
   $('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') $('modal').hidden = true; });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('modal').hidden = true; });
+
+  /* ================= 隱私提醒・清除所有資料 ================= */
+  const NOTICE_KEY = 'ch_notice_collapsed';
+  const setNotice = (collapsed) => {
+    $('notice').classList.toggle('collapsed', collapsed);
+    $('noticeToggle').textContent = collapsed ? '展開提醒' : '收合提醒';
+  };
+  setNotice(localStorage.getItem(NOTICE_KEY) === '1');
+  $('noticeToggle').addEventListener('click', () => {
+    const c = !$('notice').classList.contains('collapsed');
+    localStorage.setItem(NOTICE_KEY, c ? '1' : '0');
+    setNotice(c);
+  });
+
+  $('clearAll').addEventListener('click', () => {
+    const nStu = hr.students.length;
+    const nSet = sj.sets.length;
+    const nSjStu = sj.sets.reduce((a, s) => a + s.students.length, 0);
+    if (!nStu && !nSet) { toast('這台電腦上目前沒有任何資料'); return; }
+    const msg = '確定要清除這台電腦上「評語小助手」的所有資料嗎？\n\n'
+      + `・導師專區：${nStu} 位學生的名單與評語\n`
+      + `・科任專區：${nSet} 個班級、共 ${nSjStu} 位學生\n\n`
+      + '清除後無法復原。還沒匯出的話，請先按「取消」去匯出 Excel。';
+    if (!confirm(msg)) return;
+    Object.keys(localStorage).filter((k) => k.startsWith('ch_')).forEach((k) => localStorage.removeItem(k));
+    sessionStorage.setItem('ch_cleared', '1');
+    location.reload();
+  });
+  if (sessionStorage.getItem('ch_cleared')) {
+    sessionStorage.removeItem('ch_cleared');
+    setTimeout(() => toast('已清除這台電腦上的所有資料 🧹'), 300);
+  }
 
   /* ================= 啟動 ================= */
   if (!hr.sel && hr.students.length) hr.sel = hr.students[0].id;
