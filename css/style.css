@@ -256,3 +256,15 @@ button.lv { cursor: pointer; }
 @media print {
   .top, .settings, .roster, .bulk, .foot, .class-bar, .gen-row { display: none !important; }
 }
+
+/* 全班重複句提醒 */
+.dup-warn { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; background: #fff6dd; border: 1px solid #f0d58a; font-size: .86rem; color: #7a5a00; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.dup-warn q { color: #5a4300; }
+.stu-list .dup { color: #b7791f; font-weight: 700; font-size: .78rem; margin-left: 4px; }
+.grid .dupnote { display: block; color: #b7791f; font-size: .75rem; margin-top: 2px; }
+mark.dup { background: #ffe58a; border-radius: 3px; padding: 0 1px; }
+.dup-item { padding: 10px 0; border-bottom: 1px dashed var(--line); }
+.dup-item .cnt { display: inline-block; min-width: 3.2em; font-weight: 700; color: #b7791f; }
+.dup-item .who { color: var(--mute); font-size: .84rem; margin-top: 2px; }
+.dup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.dup-bar select { width: auto; }

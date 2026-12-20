@@ -7,7 +7,7 @@
 <meta name="description" content="評語小助手：導師專區勾選特質產生期末評語，科任專區以星等快速產生各科學習評語。">
 <meta name="theme-color" content="#6f4fb8">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💜</text></svg>">
-<link rel="stylesheet" href="css/style.css?v=5">
+<link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
 
@@ -108,6 +108,7 @@
         </div>
         <div class="out-wrap">
           <textarea id="hrOut" rows="6" placeholder="評語會出現在這裡，也可以直接修改。"></textarea>
+          <div id="hrDupWarn" class="dup-warn" hidden></div>
           <div class="out-foot">
             <span id="hrChars" class="chars">0 字</span>
             <button class="ghost sm" id="hrCopy">📋 複製</button>
@@ -124,6 +125,7 @@
       <div class="row">
         <button class="ghost" id="hrGenAll" title="為有勾選特質但還沒有評語的學生產生">⚡ 一次產生未完成的</button>
         <button class="ghost" id="hrOverview">👀 全班總覽</button>
+        <button class="ghost" id="hrDup" title="找出全班出現太多次的句子">🔍 重複句檢查</button>
         <button class="ghost" id="hrCopyAll">📋 複製全部</button>
         <button class="primary" id="hrExport">⬇ 匯出 Excel (CSV)</button>
         <button class="danger-ghost" id="hrReset">清空全班</button>
@@ -194,6 +196,7 @@
         <div class="row">
           <button class="ghost" id="sjAddStu">＋ 加學生</button>
           <button class="primary" id="sjGenAll">✨ 全班產生</button>
+          <button class="ghost" id="sjDup" title="找出全班出現太多次的句子">🔍 重複句檢查</button>
           <button class="ghost" id="sjCopyAll">📋 複製全部</button>
           <button class="primary" id="sjExport">⬇ 匯出 Excel (CSV)</button>
         </div>
@@ -219,9 +222,9 @@
 
 <div id="toast" class="toast" role="status"></div>
 
-<script src="js/data.js?v=6"></script>
+<script src="js/data.js?v=7"></script>
 <script src="js/styles.js?v=4"></script>
-<script src="js/subjects.js?v=3"></script>
-<script src="js/app.js?v=7"></script>
+<script src="js/subjects.js?v=4"></script>
+<script src="js/app.js?v=8"></script>
 </body>
 </html>

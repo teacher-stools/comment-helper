@@ -16,6 +16,14 @@
     return h >>> 0;
   }
   const choose = (arr, seed, key) => arr[hash(seed + '|' + key) % arr.length];
+  // 全班用量：產生某位學生時，優先挑全班用得最少的說法（USAGE 由 regen 設定）
+  let USAGE = null, USAGE_SLACK = 0;
+  const chooseLeast = (arr, seed, key) => {
+    if (!USAGE || arr.length < 2) return choose(arr, seed, key);
+    const c = arr.map((x) => USAGE.get(normSent(x)) || 0);
+    const min = Math.min(...c);
+    return choose(arr.filter((_, i) => c[i] <= min + USAGE_SLACK), seed, key);
+  };
   // 依種子決定要不要做某件事（例如這篇要不要開頭語），讓每篇的結構不一樣
   const chance = (seed, key, pct) => hash(seed + '|?' + key) % 100 < pct;
   // 依種子打亂順序
@@ -177,7 +185,7 @@
       notePlaced = true;
     };
     posOrdered.forEach((t, i) => {
-      let raw = choose(textsOf(t), seed, t.id);
+      let raw = chooseLeast(textsOf(t), seed, t.id);
       if (hr.len === 'long' && i > 0 && t.cat !== prevCat) {
         const lk = choose(TONE_LINKERS[tone], seed, 'lk' + t.id);
         if (lk && raw.startsWith('{S}')) raw = lk + raw;
@@ -190,7 +198,7 @@
     placeNote();
 
     grow.forEach((t, i) => {
-      let raw = choose(textsOf(t), seed, t.id);
+      let raw = chooseLeast(textsOf(t), seed, t.id);
       if (i === 0 && hr.len !== 'short' && pos.length) {
         const pre = choose(TONE_GROWTH_PRE[tone], seed, 'gpre');
         raw = pre + raw;
@@ -248,12 +256,15 @@
 
   function hrRenderList() {
     const list = $('hrList');
+    const counts = classCounts(hr.students), th = dupTh();
     list.innerHTML = hr.students.map((s) => {
+      const dup = s.text && sentKeys(s.text, s.name).some((k) => counts.get(k) >= th)
+        ? '<span class="dup" title="有句子和全班重複太多次">⚠</span>' : '';
       const st = s.text ? '<span class="st done">✓ 完成</span>'
         : s.traits.length ? `<span class="st">${s.traits.length} 項</span>` : '<span class="st">—</span>';
       return `<li data-id="${s.id}" class="${s.id === hr.sel ? 'sel' : ''}">
         ${s.seat ? `<span class="seat">${esc(s.seat)}</span>` : ''}
-        <span class="nm">${esc(s.name)}</span>${st}
+        <span class="nm">${esc(s.name)}</span>${dup}${st}
         <button class="del" data-del="${s.id}" title="移除">✕</button></li>`;
     }).join('');
     $('hrCount').textContent = hr.students.length;
@@ -281,7 +292,23 @@
     $('hrNote').value = stu?.note || '';
     $('hrOut').value = stu?.text || '';
     setCharLabel($('hrChars'), stu?.text, Number(hr.limit) || 0);
+    hrShowDup();
     hrRenderTraits();
+  }
+
+  // 輸出框下方：這位的評語有哪些句子全班用太多次
+  function hrShowDup() {
+    const stu = curStu(), box = $('hrDupWarn');
+    const d = stu && stu.text ? stuDups(stu, hr.students, dupTh()) : [];
+    box.hidden = !d.length;
+    if (!d.length) return;
+    box.innerHTML = `⚠ ${d.map((x) => `<q>${esc(x.raw)}</q> 全班已出現 ${x.n} 次`).join('；')}
+      <button class="ghost sm" id="hrDupFix">🎲 換一句</button>`;
+    $('hrDupFix').addEventListener('click', () => {
+      if (stu.edited && !confirm('這段評語手動改過，換一句會重新產生並蓋掉修改，確定嗎？')) return;
+      const before = stu.text; hrRegen(stu, true, true, before); saveHR(); hrRender();
+      toast(stuDups(stu, hr.students, dupTh()).length ? '已換成重複最少的說法（這個特質可用的句子有限）' : '已換成不重複的說法 👍');
+    });
   }
 
   function hrRender() { hrRenderList(); hrRenderEditor(); }
@@ -293,17 +320,139 @@
   const bodyKey = (text, name) => (text || '').split(name).join('').replace(/^[^，。]{1,4}，/, '')
     .split(/(?<=[。！？])/).map((x) => x.trim().replace(/^(你|孩子|另外，|還有，|要提醒的是，)/, ''))
     .filter((x) => x && !ALL_CLOSINGS.has(x)).sort().join('|');
-  function makeUnique(stu, others, gen) {
+  // ===== 全班重複句 =====
+  // 把評語拆成一句一句，每句算出「比對鍵」：去掉名字、你／孩子、開頭的連接詞；結尾語和太短的句子不算
+  const LEAD_RE = /^(另外，|還有，|此外，|要提醒的是，|同時，|而且，)/;
+  const normSent = (x) => x.replace(/\{[A-Za-z!]+\}/g, '').replace(/^[，、\s]+/, '').replace(LEAD_RE, '')
+    .replace(/你們|你|孩子/g, '').replace(/[，、。！？「」\s]/g, '');
+  // 開場白、結尾語是固定套語，不算重複
+  const strsOf = (o) => typeof o === 'string' ? [o] : o && typeof o === 'object' ? Object.values(o).flatMap(strsOf) : [];
+  let BOILER = null;
+  const isBoiler = (k) => (BOILER ||= new Set([HOMEROOM_OPEN, HOMEROOM_CLOSE, SUBJECT_CLOSE, SUBJECT_CLOSE_TONES,
+    TONE_OPEN, TONE_CLOSE, SUBJECT_CLOSE_NEUTRAL]
+    .flatMap(strsOf).flatMap((x) => x.split(/(?<=[。！？])/)).map(normSent).filter(Boolean))).has(k);
+  function splitSents(text, name) {
+    return (text || '').split(/(?<=[。！？])/).map((raw) => {
+      const k = normSent(name ? raw.split(name).join('') : raw);
+      return { raw, key: !isBoiler(k) && k.length >= 6 ? k : '' };
+    });
+  }
+  const sentKeys = (text, name) => [...new Set(splitSents(text, name).map((x) => x.key).filter(Boolean))];
+  // 全班每一句出現在幾位學生的評語裡（可排除某位）
+  function classCounts(students, except) {
+    const m = new Map();
+    students.forEach((o) => { if (o !== except && o.text) sentKeys(o.text, o.name).forEach((k) => m.set(k, (m.get(k) || 0) + 1)); });
+    return m;
+  }
+  const dupTh = () => Number(localStorage.getItem('ch_dup_th')) || 3;
+
+  // 產生評語：一般情況只避開「整段一模一樣」；optimize 時多試幾組說法，挑和全班重複最少的
+  function makeUnique(stu, others, gen, optimize, avoidText) {
+    USAGE = classCounts(others, stu); USAGE_SLACK = avoidText ? 1 : 0;
+    try { return makeUnique0(stu, others, gen, optimize, avoidText); } finally { USAGE = null; USAGE_SLACK = 0; }
+  }
+  function makeUnique0(stu, others, gen, optimize, avoidText) {
     const taken = new Set(others.filter((o) => o !== stu && o.text).map((o) => bodyKey(o.text, o.name)));
-    let text = gen(stu);
-    for (let i = 0; i < 15 && text && taken.has(bodyKey(text, stu.name)); i++) { stu.seed = newSeed(); text = gen(stu); }
-    return text;
+    if (!optimize) {
+      let text = gen(stu);
+      for (let i = 0; i < 15 && text && taken.has(bodyKey(text, stu.name)); i++) { stu.seed = newSeed(); text = gen(stu); }
+      return text;
+    }
+    const counts = classCounts(others, stu);
+    let best = null;
+    for (let i = 0; i < 14; i++) {
+      if (i) stu.seed = newSeed();
+      const text = gen(stu);
+      if (!text) return text;
+      let score = taken.has(bodyKey(text, stu.name)) ? 1000 : 0;
+      if (avoidText && text === avoidText) score += 500;
+      sentKeys(text, stu.name).forEach((k) => { const c = counts.get(k) || 0; score += c * c; });
+      if (!best || score < best.score) best = { score, text, seed: stu.seed };
+      if (score === 0) break;
+    }
+    stu.seed = best.seed;
+    return best.text;
   }
 
-  function hrRegen(stu, force) {
+  // 找出全班出現 ≥ th 次的句子
+  function dupReport(students, th) {
+    const m = new Map();
+    students.forEach((s) => {
+      if (!s.text) return;
+      const seen = new Set();
+      splitSents(s.text, s.name).forEach(({ raw, key }) => {
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        if (!m.has(key)) m.set(key, { key, sample: raw.trim().replace(s.name + '，', '').replace(/^[^，。]{1,4}，(?=你)/, ''), who: [] });
+        m.get(key).who.push(s);
+      });
+    });
+    return [...m.values()].filter((g) => g.who.length >= th).sort((a, b) => b.who.length - a.who.length);
+  }
+  // 某位學生評語裡，全班重複過多的句子
+  function stuDups(stu, students, th) {
+    const counts = classCounts(students, stu);
+    return splitSents(stu.text, stu.name).filter((x) => x.key && (counts.get(x.key) || 0) + 1 >= th)
+      .map((x) => ({ raw: x.raw.trim(), n: counts.get(x.key) + 1 }));
+  }
+  // 把重複句用黃色標出
+  function markDups(stu, students, th, counts) {
+    return splitSents(stu.text, stu.name).map(({ raw, key }) =>
+      key && (counts.get(key) || 0) >= th ? `<mark class="dup">${esc(raw)}</mark>` : esc(raw)).join('');
+  }
+  // 超出門檻的總次數（越小越好）
+  const dupPenalty = (students, th) => dupReport(students, th).reduce((n, g) => n + g.who.length - th + 1, 0);
+  // 一鍵改寫：每組保留第一位，其餘（沒手動改過的）換說法；回傳改了幾位、有幾位因手改而略過
+  function fixDups(students, th, regen) {
+    let changed = 0; const skipped = new Set();
+    for (let round = 0; round < 3; round++) {
+      const groups = dupReport(students, th);
+      if (!groups.length) break;
+      let any = false;
+      groups.forEach((g) => g.who.slice(1).forEach((s) => {
+        if (s.edited) { skipped.add(s); return; }
+        if (!stuDups(s, students, th).length) return;
+        const before = s.text, seed0 = s.seed, pen0 = dupPenalty(students, th);
+        regen(s);
+        if (s.text === before) return;
+        if (dupPenalty(students, th) >= pen0) { s.text = before; s.seed = seed0; return; }  // 沒變好就不換
+        changed++; any = true;
+      }));
+      if (!any) break;
+    }
+    return { changed, skipped: skipped.size };
+  }
+  function dupModalHTML(students, th, labelOf) {
+    const groups = dupReport(students, th);
+    const done = students.filter((s) => s.text).length;
+    const bar = `<div class="dup-bar">同一句出現
+      <select id="dupTh">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${n === th ? 'selected' : ''}>${n} 次以上</option>`).join('')}</select>
+      就提醒 <span class="hint">（已完成 ${done} 位）</span>
+      ${groups.length ? '<button class="primary sm" id="dupFix">🎲 一鍵改寫重複句</button>' : ''}</div>`;
+    if (!groups.length) return bar + `<p>👍 沒有出現 ${th} 次以上的句子，家長互相對照也不尷尬。</p>`;
+    return bar + `<p class="hint">共 ${groups.length} 句重複較多。「一鍵改寫」會保留每句的第一位，其他人換個說法；手動改過的評語不會動。<br>
+      如果很多位勾的特質（或等級）都一樣，可用的說法有限，改寫後仍可能剩一些重複：在「補充」寫一句這孩子的具體小事，或直接改幾個字，就不會撞句了。</p>` +
+      groups.map((g) => `<div class="dup-item"><span class="cnt">${g.who.length} 次</span>「${esc(g.sample)}」
+        <div class="who">${g.who.map((s) => esc(labelOf(s)) + (s.edited ? '（手改）' : '')).join('、')}</div></div>`).join('');
+  }
+  function openDupModal(title, getStudents, labelOf, regen, after) {
+    const render = () => {
+      const th = dupTh();
+      openModal(title, dupModalHTML(getStudents(), th, labelOf));
+      $('dupTh').addEventListener('change', (e) => { localStorage.setItem('ch_dup_th', e.target.value); render(); after(); });
+      $('dupFix')?.addEventListener('click', () => {
+        const r = fixDups(getStudents(), th, regen);
+        after(); render();
+        toast(r.changed ? `改寫了 ${r.changed} 位${r.skipped ? `，${r.skipped} 位手動改過的請自行調整` : ''}` : '已經是重複最少的組合了，剩下的可用「補充」或手動改幾個字');
+      });
+    };
+    render();
+  }
+
+  function hrRegen(stu, force, optimize = force, avoid) {
     if (!stu) return;
     if (stu.edited && !force) return;
-    stu.text = makeUnique(stu, hr.students, hrGenerate);
+    stu.text = makeUnique(stu, hr.students, hrGenerate, optimize, avoid);
     stu.edited = false;
   }
 
@@ -416,7 +565,7 @@
     const stu = curStu(); if (!stu) return;
     stu.text = $('hrOut').value; stu.edited = true;
     setCharLabel($('hrChars'), stu.text, Number(hr.limit) || 0);
-    saveHR(); hrRenderList();
+    saveHR(); hrRenderList(); hrShowDup();
   });
 
   $('hrGen').addEventListener('click', () => {
@@ -427,7 +576,7 @@
   });
   $('hrReroll').addEventListener('click', () => {
     const stu = curStu(); if (!stu) return;
-    stu.seed = newSeed(); hrRegen(stu, true); saveHR(); hrRender();
+    const before = stu.text; stu.seed = newSeed(); hrRegen(stu, true, true, before); saveHR(); hrRender();
   });
   $('hrClear').addEventListener('click', () => {
     const stu = curStu(); if (!stu) return;
@@ -445,16 +594,24 @@
   $('hrGenAll').addEventListener('click', () => {
     let n = 0;
     hr.students.forEach((s) => { if (!s.text && (s.traits.length || s.note)) { hrRegen(s, true); n++; } });
+    const dups = dupReport(hr.students, dupTh()).length;
     saveHR(); hrRender();
     const left = hr.students.filter((s) => !s.text).length;
-    toast(n ? `產生了 ${n} 位${left ? `，還有 ${left} 位沒勾選特質` : ''}` : (left ? '還沒完成的學生都尚未勾選特質' : '全班都完成囉 🎉'));
+    toast(n ? `產生了 ${n} 位${left ? `，還有 ${left} 位沒勾選特質` : ''}${dups ? `；有 ${dups} 句重複較多，可按「🔍 重複句檢查」` : ''}` : (left ? '還沒完成的學生都尚未勾選特質' : '全班都完成囉 🎉'));
   });
 
   const hrLabel = (s) => `${s.seat ? s.seat + ' ' : ''}${s.name}`;
   $('hrOverview').addEventListener('click', () => {
-    openModal(`${hr.cls || '全班'}評語總覽`, hr.students.map((s) => `
+    const counts = classCounts(hr.students), th = dupTh();
+    const anyDup = hr.students.some((s) => s.text && sentKeys(s.text, s.name).some((k) => counts.get(k) >= th));
+    openModal(`${hr.cls || '全班'}評語總覽`, (anyDup ? `<p class="hint"><mark class="dup">黃色底</mark>的句子全班出現 ${th} 次以上，可按「🔍 重複句檢查」一鍵改寫。</p>` : '') + hr.students.map((s) => `
       <div class="ov-item"><b>${esc(hrLabel(s))}</b> <span class="hint">${countChars(s.text)} 字</span>
-      <p class="${s.text ? '' : 'missing'}">${s.text ? esc(s.text) : '尚未完成'}</p></div>`).join('') || '<p class="hint">還沒有學生</p>');
+      <p class="${s.text ? '' : 'missing'}">${s.text ? markDups(s, hr.students, th, counts) : '尚未完成'}</p></div>`).join('') || '<p class="hint">還沒有學生</p>');
+  });
+  $('hrDup').addEventListener('click', () => {
+    if (!hr.students.some((s) => s.text)) { toast('還沒有產生任何評語'); return; }
+    openDupModal(`${hr.cls || '全班'}重複句檢查`, () => hr.students, hrLabel,
+      (s) => hrRegen(s, false, true), () => { saveHR(); hrRender(); });
   });
   $('hrCopyAll').addEventListener('click', () => {
     copyText(hr.students.filter((s) => s.text).map((s) => `${s.seat}\t${s.name}\t${s.text}`).join('\n'));
@@ -532,7 +689,19 @@
       return out;
     }
 
-    const textOf = (d, lv) => tone === 'warm' ? d.t[lv] : [d.tones[tone === 'formal' ? 'f' : 'p'][3 - lv]];
+    const own = (d, lv) => tone === 'warm' ? d.t[lv] : [d.tones[tone === 'formal' ? 'f' : 'p'][3 - lv]];
+    // 專屬句 + 通用句型（只用在該科專屬面向；同一段評語不重複用同一個句型）
+    const usedGen = new Set();
+    const pick = (d, lv) => {
+      const mine = own(d, lv);
+      const gen = d.id === 'att' || d.id === 'par' ? [] : (SUBJECT_GENERIC[tone]?.[lv] || []);
+      const all = [...mine, ...gen];
+      const shown = all.map((x) => x.replace(/\{L\}/g, d.label).replace(/\{subj\}/g, set.subjName));
+      let i = shown.indexOf(chooseLeast(shown, seed, d.id + lv));
+      for (let k = 0; k < all.length && i >= mine.length && usedGen.has(all[i]); k++) i = (i + 1) % all.length;
+      if (i >= mine.length) usedGen.add(all[i]);
+      return all[i].replace(/\{L\}/g, d.label);
+    };
     const fill = neutral
       ? (x) => x.replace(/^\{S\}[在於]/, '').replace(/\{S\}|\{N\}/g, '')
       : makeSubjectFiller(voice, nm, false);
@@ -540,7 +709,7 @@
     const ordered = tone === 'formal' ? dims : [dims[0], ...seededOrder(dims.slice(1), seed, (d) => d.id)];
     ordered.forEach((d) => {
       const lv = stu.r[d.id];
-      const raw = choose(textOf(d, lv), seed, d.id + lv).replace(/\{subj\}/g, set.subjName);
+      const raw = pick(d, lv).replace(/\{subj\}/g, set.subjName);
       pieces.push({ kind: d.id === 'att' ? 'pos' : (lv === 1 ? 'growth' : 'link'), raw });
     });
     if (note) pieces.splice(Math.min(2, pieces.length), 0, { kind: 'pos', raw: note });
@@ -551,9 +720,9 @@
     return trimToLimit(pieces, Number(sj.limit) || 0).map((p) => p.text).join('');
   }
 
-  function sjRegen(stu, set, force) {
+  function sjRegen(stu, set, force, optimize = force, avoid) {
     if (stu.edited && !force) return;
-    stu.text = makeUnique(stu, set.students, (s) => sjGenerate(s, set));
+    stu.text = makeUnique(stu, set.students, (s) => sjGenerate(s, set), optimize, avoid);
     stu.edited = false;
   }
 
@@ -584,7 +753,7 @@
       ${DIM_IDS.map((k) => `<td><button class="lv lv${s.r[k]}" data-dim="${k}">${LEVEL_NAMES[s.r[k]]}</button></td>`).join('')}
       <td class="note"><input value="${esc(s.note)}" data-f="note" placeholder="具體小事，例：朗讀比賽第一名"></td>
       <td class="cmt"><textarea rows="4" data-f="text" placeholder="按「全班產生」或調整星等即自動產生">${esc(s.text)}</textarea>
-        <span class="chars ${limit && countChars(s.text) > limit ? 'over' : ''}">${countChars(s.text)}${limit ? ' / ' + limit : ''} 字</span></td>
+        <span class="chars ${limit && countChars(s.text) > limit ? 'over' : ''}">${countChars(s.text)}${limit ? ' / ' + limit : ''} 字</span>${sjDupNote(s, set)}</td>
       <td class="act"><button class="ghost sm" data-a="reroll" title="換個說法">🎲</button><button class="ghost sm" data-a="copy" title="複製">📋</button><button class="ghost sm" data-a="del" title="移除">✕</button></td>
     </tr>`).join('');
     $('sjTable').innerHTML = head + '<tbody>' + body + '</tbody>';
@@ -594,12 +763,20 @@
 
   function sjRender() { sjRenderSets(); sjRenderTable(); }
 
+  function sjDupNote(stu, set) {
+    if (!stu.text) return '';
+    const d = stuDups(stu, set.students, dupTh());
+    return d.length ? `<span class="dupnote" title="${esc(d.map((x) => x.raw).join('\n'))}">⚠ 有 ${d.length} 句全班重複 ${Math.max(...d.map((x) => x.n))} 次，按 🎲 換說法</span>` : '';
+  }
+
   function sjUpdateRow(tr, stu) {
     const ta = tr.querySelector('textarea');
     ta.value = stu.text;
     const lab = tr.querySelector('.chars');
     setCharLabel(lab, stu.text, Number(sj.limit) || 0);
     const set = curSet();
+    tr.querySelector('.dupnote')?.remove();
+    lab.insertAdjacentHTML('afterend', sjDupNote(stu, set));
     $('sjDone').textContent = set.students.filter((s) => s.text).length;
   }
 
@@ -703,7 +880,7 @@
       return;
     }
     const act = e.target.closest('[data-a]')?.dataset.a;
-    if (act === 'reroll') { stu.seed = newSeed(); sjRegen(stu, set, true); sjUpdateRow(tr, stu); saveSJ(); }
+    if (act === 'reroll') { const before = stu.text; stu.seed = newSeed(); sjRegen(stu, set, true, true, before); saveSJ(); sjRenderTable(); }
     if (act === 'copy') copyText(stu.text);
     if (act === 'del' && confirm(`要移除「${stu.name}」嗎？`)) {
       set.students = set.students.filter((s) => s !== stu); saveSJ(); sjRender();
@@ -735,9 +912,15 @@
   $('sjGenAll').addEventListener('click', () => {
     const set = curSet(); if (!set) return;
     const edited = set.students.filter((s) => s.edited).length;
-    set.students.forEach((s) => sjRegen(s, set));
+    set.students.forEach((s) => sjRegen(s, set, false, true));
     saveSJ(); sjRenderTable();
     toast(edited ? `已產生，${edited} 位手動修改過的保留原文` : '全班評語產生完成 ✨');
+  });
+  $('sjDup').addEventListener('click', () => {
+    const set = curSet(); if (!set) return;
+    if (!set.students.some((s) => s.text)) { toast('還沒有產生任何評語'); return; }
+    openDupModal(`${set.subjName}｜${set.cls} 重複句檢查`, () => set.students, (s) => `${s.seat ? s.seat + ' ' : ''}${s.name}`,
+      (s) => sjRegen(s, set, false, true), () => { saveSJ(); sjRenderTable(); });
   });
   $('sjCopyAll').addEventListener('click', () => {
     const set = curSet(); if (!set) return;
