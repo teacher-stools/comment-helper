@@ -152,11 +152,33 @@
   const TRAIT_MAP = {};
   HOMEROOM_CATS.forEach((c) => c.traits.forEach((t) => { TRAIT_MAP[t.id] = { ...t, cat: c.id }; }));
   const curStu = () => hr.students.find((s) => s.id === hr.sel) || null;
+  // 舊資料：「幹部服務」改成獨立的「擔任幹部」
+  hr.students.forEach((s) => {
+    if (!Array.isArray(s.roles)) s.roles = [];
+    if (s.traits.includes('t7')) { s.traits = s.traits.filter((x) => x !== 't7'); if (!s.roles.length) s.roles.push('幹部'); }
+  });
+  const ROLE_MAP = Object.fromEntries(CADRE_ROLES.map((x) => [x.r, x]));
+  const hasInput = (s) => s.traits.length || s.roles?.length || (s.note || '').trim();
+
+  // 幹部句：一個職務寫專屬句或含工作內容的句子；多個職務合成一句
+  function roleRaw(stu, tone) {
+    const roles = stu.roles || [];
+    if (!roles.length) return '';
+    const T = CADRE_TPL[tone] || CADRE_TPL.warm;
+    if (roles.length > 1) {
+      const rs = roles.length === 2 ? roles.join('和') : roles.slice(0, -1).join('、') + '和' + roles[roles.length - 1];
+      return chooseLeast(T.multi, stu.seed, 'roles').replace('{Rs}', rs);
+    }
+    const role = ROLE_MAP[roles[0]];
+    const opts = role ? [...(tone === 'warm' ? role.t : []), ...T.d.map((x) => x.replace('{D}', role.d))]
+      : T.plain;
+    return chooseLeast(opts.map((x) => x.replace(/\{R\}/g, roles[0])), stu.seed, 'role');
+  }
 
   function hrGenerate(stu) {
     const sel = HOMEROOM_CATS.flatMap((c) => c.traits.filter((t) => stu.traits.includes(t.id)).map((t) => ({ ...t, cat: c.id })));
     const note = (stu.note || '').trim();
-    if (!sel.length && !note) return '';
+    if (!sel.length && !note && !stu.roles?.length) return '';
     const seed = stu.seed;
     const nm = callName(stu.name, hr.nameMode);
     const voice = hr.voice;
@@ -177,7 +199,11 @@
     // 優點的順序每篇不同（真人寫的評語不會總是品德→學習→人際）
     const posOrdered = tone === 'warm' ? seededOrder(pos, seed, (t) => t.id) : pos;
     let prevCat = null;
-    let notePlaced = false;
+    let notePlaced = false, rolePlaced = false;
+    const placeRole = () => {
+      if (rolePlaced) return; rolePlaced = true;
+      const r = roleRaw(stu, tone); if (r) pieces.push({ kind: 'role', raw: r });
+    };
     const placeNote = () => {
       if (!note || notePlaced) return;
       const startsWithWho = [stu.name, nm, '你', '孩子', '他', '她'].some((w) => note.startsWith(w));
@@ -193,9 +219,9 @@
       prevCat = t.cat;
       pieces.push({ kind: 'pos', raw });
       // 老師寫的具體事例放在前面，最像真人寫的
-      if (i === 0) placeNote();
+      if (i === 0) { placeNote(); placeRole(); }
     });
-    placeNote();
+    placeNote(); placeRole();
 
     grow.forEach((t, i) => {
       let raw = chooseLeast(textsOf(t), seed, t.id);
@@ -239,8 +265,9 @@
       let out = '';
       if (groups.length) out += who + groups.map((g) => g.join('、')).join('，') + '。';
       if (note) out += endPunct(note);
+      if (stu.roles?.length) out += (groups.length ? '' : who) + '擔任' + stu.roles.join('、') + '，認真負責。';
       if (grow.length) out += '期能加強' + grow.map((t) => TRAIT_TONES[t.id].c).join('、') + '。';
-      if (useClose && pos.length) out += choose(TONE_CLOSE.brief[hr.voice][hr.grade], stu.seed, 'close');
+      if (useClose && (pos.length || stu.roles?.length)) out += choose(TONE_CLOSE.brief[hr.voice][hr.grade], stu.seed, 'close');
       return out;
     };
     let out = build();
@@ -261,7 +288,7 @@
       const dup = s.text && sentKeys(s.text, s.name).some((k) => counts.get(k) >= th)
         ? '<span class="dup" title="有句子和全班重複太多次">⚠</span>' : '';
       const st = s.text ? '<span class="st done">✓ 完成</span>'
-        : s.traits.length ? `<span class="st">${s.traits.length} 項</span>` : '<span class="st">—</span>';
+        : s.traits.length + s.roles.length ? `<span class="st">${s.traits.length + s.roles.length} 項</span>` : '<span class="st">—</span>';
       return `<li data-id="${s.id}" class="${s.id === hr.sel ? 'sel' : ''}">
         ${s.seat ? `<span class="seat">${esc(s.seat)}</span>` : ''}
         <span class="nm">${esc(s.name)}</span>${dup}${st}
@@ -276,10 +303,17 @@
 
   function hrRenderTraits() {
     const stu = curStu();
+    const roles = stu?.roles || [];
+    const other = roles.filter((r) => !ROLE_MAP[r]).join('、');
     $('hrTraits').innerHTML = HOMEROOM_CATS.map((c) => `
       <div class="cat"><div class="cat-name">${c.icon} ${c.name}</div>
-        <div class="chips">${c.traits.map((t) => `<button class="chip ${t.growth ? 'growth' : ''} ${stu && stu.traits.includes(t.id) ? 'on' : ''}" data-t="${t.id}" title="${esc(t.desc || '')}">${t.label}</button>`).join('')}</div>
-      </div>`).join('');
+        <div class="chips">${c.traits.filter((t) => t.id !== 't7').map((t) => `<button class="chip ${t.growth ? 'growth' : ''} ${stu && stu.traits.includes(t.id) ? 'on' : ''}" data-t="${t.id}" title="${esc(t.desc || '')}">${t.label}</button>`).join('')}</div>
+      </div>`).join('') + `
+      <div class="cat cadre"><div class="cat-name">🎖️ 擔任幹部</div>
+        <div>${CADRE_GROUPS.map((g) => `<div class="chips"><span class="sub">${g.name}</span>${g.roles.map((x) =>
+          `<button class="chip role ${roles.includes(x.r) ? 'on' : ''}" data-r="${x.r}" title="${esc(x.d)}">${x.r}</button>`).join('')}</div>`).join('')}
+          <input id="hrRoleOther" class="role-other" value="${esc(other)}" placeholder="其他職務（用頓號分隔），例：電腦小老師、植栽股長">
+        </div></div>`;
   }
 
   function hrRenderEditor() {
@@ -491,7 +525,7 @@
   $('hrImportBtn').addEventListener('click', () => {
     const rows = parseNames($('hrImportText').value);
     if (!rows.length) { toast('沒有讀到名字喔'); return; }
-    rows.forEach((r) => hr.students.push({ id: uid(), seat: r.seat, name: r.name, traits: [], note: '', text: '', seed: newSeed(), edited: false }));
+    rows.forEach((r) => hr.students.push({ id: uid(), seat: r.seat, name: r.name, traits: [], roles: [], note: '', text: '', seed: newSeed(), edited: false }));
     $('hrImportText').value = '';
     $('hrImportBox').classList.remove('open');
     if (!hr.sel) hr.sel = hr.students[0].id;
@@ -539,6 +573,40 @@
     const b = e.target.closest('.chip[data-t]'); if (b) showTraitHint(b.dataset.t);
   });
 
+  const afterTraitChange = (stu) => {
+    if (stu.edited) toast('評語已手動修改過，按「產生評語」才會更新');
+    else hrRegen(stu);
+    saveHR(); hrRenderList();
+    $('hrOut').value = stu.text;
+    setCharLabel($('hrChars'), stu.text, Number(hr.limit) || 0);
+    hrShowDup();
+  };
+  const showRoleHint = (name) => {
+    const x = ROLE_MAP[name]; if (!x) return;
+    const stu = curStu();
+    const tone = TONES.some((t) => t.id === hr.tone) ? hr.tone : 'warm';
+    const ex = tone === 'brief' ? `擔任${x.r}，認真負責。` : makeSubjectFiller(hr.voice, stu ? callName(stu.name, hr.nameMode) : '小明', false)(roleRaw({ roles: [x.r], seed: 'hint' }, tone));
+    const box = $('hrHint'); box.classList.remove('growth');
+    box.innerHTML = `<b>幹部｜${esc(x.r)}</b>：${esc(x.d)}<span class="ex">💬 例句：${esc(ex)}</span>`;
+  };
+  $('hrTraits').addEventListener('mouseover', (e) => { const b = e.target.closest('.chip[data-r]'); if (b) showRoleHint(b.dataset.r); });
+  $('hrTraits').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip[data-r]'); const stu = curStu();
+    if (!b || !stu) return;
+    const r = b.dataset.r;
+    showRoleHint(r);
+    stu.roles = stu.roles.includes(r) ? stu.roles.filter((x) => x !== r) : [...stu.roles, r];
+    b.classList.toggle('on');
+    afterTraitChange(stu);
+  });
+  $('hrTraits').addEventListener('input', (e) => {
+    if (e.target.id !== 'hrRoleOther') return;
+    const stu = curStu(); if (!stu) return;
+    const custom = e.target.value.split(/[、，,\s]+/).map((x) => x.trim()).filter(Boolean);
+    stu.roles = [...stu.roles.filter((x) => ROLE_MAP[x]), ...custom].filter((x, i, a) => a.indexOf(x) === i);
+    afterTraitChange(stu);
+  });
+
   $('hrTraits').addEventListener('click', (e) => {
     const b = e.target.closest('.chip[data-t]');
     const stu = curStu();
@@ -580,7 +648,7 @@
   });
   $('hrClear').addEventListener('click', () => {
     const stu = curStu(); if (!stu) return;
-    stu.traits = []; stu.note = ''; stu.text = ''; stu.edited = false; saveHR(); hrRender();
+    stu.traits = []; stu.roles = []; stu.note = ''; stu.text = ''; stu.edited = false; saveHR(); hrRender();
   });
   $('hrCopy').addEventListener('click', () => copyText($('hrOut').value));
   $('hrPrev').addEventListener('click', () => hrMove(-1));
@@ -593,7 +661,7 @@
 
   $('hrGenAll').addEventListener('click', () => {
     let n = 0;
-    hr.students.forEach((s) => { if (!s.text && (s.traits.length || s.note)) { hrRegen(s, true); n++; } });
+    hr.students.forEach((s) => { if (!s.text && hasInput(s)) { hrRegen(s, true); n++; } });
     const dups = dupReport(hr.students, dupTh()).length;
     saveHR(); hrRender();
     const left = hr.students.filter((s) => !s.text).length;

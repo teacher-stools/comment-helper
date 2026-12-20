@@ -268,3 +268,10 @@ mark.dup { background: #ffe58a; border-radius: 3px; padding: 0 1px; }
 .dup-item .who { color: var(--mute); font-size: .84rem; margin-top: 2px; }
 .dup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
 .dup-bar select { width: auto; }
+
+/* 擔任幹部 */
+.cat.cadre { border-top: 1px dashed var(--line); padding-top: 10px; }
+.cat.cadre .chips { margin-bottom: 6px; align-items: center; }
+.cat.cadre .sub { font-size: .78rem; color: var(--mute); min-width: 4.5em; }
+.chip.role.on { background: #1f7a65; border-color: #1f7a65; color: #fff; }
+.role-other { margin-top: 2px; font-size: .88rem; width: 100%; max-width: 460px; }
